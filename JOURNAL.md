@@ -41,3 +41,41 @@ pushing but the closed-loop scripted policy compensates; an open-loop model trai
 **Next question.** How to build the dataset and splits (Milestone 1): which shift to
 hold out (spatial region of goals vs. `push_gain`), and whether to add action noise so
 the dynamics model sees off-demonstration actions.
+
+---
+
+## 2026-11-23 — Milestone 1: dataset and splits
+
+**Decision (with Otis).** Build both shifts; analyse the **heavy object** first because
+it is hidden from the model: inputs look in-distribution, yet the dynamics differ.
+That is the case where an imagined future can be confidently wrong.
+
+**Experiment.** `scripts/make_dataset.py` (σ=0.01 action noise, H=10, ~1.4 s on CPU).
+
+**Result [toy result].**
+
+| split | episodes | steps | windows | contact steps | demo success |
+|---|---|---|---|---|---|
+| train | 600 | 20,084 | 20,084 | 40.4% | 100% |
+| val | 100 | 3,317 | 3,317 | 39.9% | 100% |
+| test_id | 100 | 3,192 | 3,192 | 42.4% | 100% |
+| test_heavy | 100 | 4,519 | 4,519 | 55.1% | 100% |
+| test_goal_region | 100 | 3,586 | 3,586 | 41.6% | 100% |
+
+No NaNs. Mean object displacement over a full 10-step window starting in the push
+phase: train 0.266, heavy 0.140 (about half, as `push_gain=0.5` implies). For
+approach-phase windows: 0.055 vs 0.028. These start with no contact, so the object only
+moves if contact begins later in the window.
+
+**Design notes.**
+- Hold padding instead of dropping incomplete windows. Dropping would remove every
+  state within 10 steps of success, which is exactly where a policy must learn to stop.
+- Heavy episodes are longer (the demonstrator is closed-loop and compensates). A learned
+  model that predicts *train* dynamics should overestimate object progress on heavy
+  episodes during contact and be roughly right during approach **[hypothesis]**.
+- In `test_goal_region`, objects never start inside the box (a side effect of the
+  min object–goal distance), so that shift changes object-start positions as well as goals.
+
+**Next question.** Milestone 2: how much of a behaviour-cloning policy's closed-loop
+success survives on each split, and how does a dynamics model's error grow with horizon
+and phase compared with a "nothing moves" (persistence) baseline?

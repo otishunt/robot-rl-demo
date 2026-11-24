@@ -15,6 +15,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 pytest                                  # environment tests (<1 s)
 python scripts/rollout_demo.py          # scripted pusher demo -> outputs/m0/
+python scripts/make_dataset.py          # dataset + splits -> data/push_v1/ (~2 s)
 ```
 
 `rollout_demo.py` flags: `--episodes N`, `--noise STD` (Gaussian action noise),
@@ -41,6 +42,32 @@ The scripted policy (`wam/scripted.py`) is closed-loop: an *approach* phase
 (detour around the object to the point behind it, opposite the goal) and a *push*
 phase (drive through the object toward the goal, re-approaching if misaligned).
 
+## Dataset (`wam/data.py`, `scripts/make_dataset.py`)
+
+Scripted-policy demonstrations with action noise σ=0.01, split by **whole episode**
+(each episode = one unique reset seed) before any windows are cut.
+
+| split | episodes | push_gain | goals | shift | shift visible to model? |
+|---|---|---|---|---|---|
+| train | 600 | 1.0 | outside box | – | – |
+| val | 100 | 1.0 | outside box | – | – |
+| test_id | 100 | 1.0 | outside box | – | – |
+| test_heavy | 100 | **0.5** | outside box | heavier object | **no** (hidden parameter) |
+| test_goal_region | 100 | 1.0 | **inside box** x>0.6, y>0.6 | unseen goal region | yes (goal is an input) |
+
+Windows (horizon H=10): `obs (4)`, `goal (2)`, `actions (H,2)`, `future (H,4)` absolute
+agent+object positions at t+1..t+H, and `mask (H)`. Windows that run past the end of an
+episode are *hold-padded*: zero actions and repeated final state, mask 0. Zero action
+genuinely leaves the state unchanged here, so the padded futures match the simulator.
+Normalization (`normalizer.json`) is fit on train only; futures are normalized as
+displacements from the current observation. `manifest.json` records seeds, config,
+noise, git commit, shapes, NaN counts and success rate per split.
+
+```python
+from wam.data import load_windows
+w = load_windows("data/push_v1", "train")   # dict of aligned arrays
+```
+
 ## Layout
 
 ```
@@ -48,6 +75,7 @@ wam/env.py        environment, config, SimState
 wam/scripted.py   scripted demonstration policy
 wam/rollout.py    closed-loop episode recorder (states[t] --actions[t]--> states[t+1])
 wam/render.py     trajectory plot + GIF
+wam/data.py       collection, splits, windows, normalizer
 scripts/          runnable entry points
 tests/            pytest suite
 docs/             project brief
@@ -56,7 +84,7 @@ docs/             project brief
 ## Milestones
 
 - [x] 0. Environment, renderer, scripted policy, reproducibility tests
-- [ ] 1. Dataset with episode-level splits and a shifted test split
+- [x] 1. Dataset with episode-level splits and a shifted test split
 - [ ] 2. Baselines: behaviour cloning, action-conditioned dynamics, persistence
 - [ ] 3. Joint action + future model
 - [ ] 4. Prediction–execution discrepancy and closed-loop evaluation

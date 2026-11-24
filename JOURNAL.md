@@ -80,3 +80,49 @@ moves if contact begins later in the window.
 **Next question.** Milestone 2: how much of a behaviour-cloning policy's closed-loop
 success survives on each split, and how does a dynamics model's error grow with horizon
 and phase compared with a "nothing moves" (persistence) baseline?
+
+---
+
+## 2026-11-23 — Visualizing the splits and the hidden shift
+
+**Tool.** `scripts/export_explorer.py` → `viz/explorer_data.json`, drawn by `viz/explorer.html`
+(published privately as an interactive page). All numbers come from the Python simulator.
+Every exported episode is checked to replay exactly before export.
+
+**Otis's prediction (recorded before seeing the chart).** On `test_heavy`, dynamics-model
+object error should concentrate later in the 10-step window, and during pushing.
+
+**Experiment.** For every window in each test split, replay the same 10 actions from the
+same start state with training physics (`push_gain=1`). This is a *perfect training-world
+model*: an upper bound on how good any model trained on this data could be. Compare it with
+persistence (nothing moves). Mean object-position error per step ahead, with 95% bootstrap
+CIs that resample episodes.
+
+**Result [toy result].** `test_heavy` (100 episodes):
+
+| window starts in | windows | error at k=1 | k=5 | k=10 |
+|---|---|---|---|---|
+| push | 2,465 | 0.014 | 0.065 | 0.114 |
+| approach | 2,054 | 0.000 | 0.007 | 0.034 |
+
+On `test_id` and `test_goal_region` the perfect training-world model has zero error, by
+construction (same physics), so any error a learned model makes there is its own.
+
+- The prediction about phase holds: error is much larger in windows that start mid-push.
+- "Concentrates later" is only half right. For push windows the error starts at the very
+  first step and grows almost linearly (~0.011 per step), because every contact step adds
+  the same overshoot. For approach windows it is near zero for the first steps and appears
+  only once contact begins, so there it really is late.
+- **Surprise.** On `test_heavy` the perfect model's mean error equals persistence's at every
+  k. That is not a bug. With `push_gain=0.5`, training physics moves the object exactly 2×
+  as far (median light/heavy displacement ratio 2.000, 5–95%: 2.000–2.000), so the model
+  overshoots by the true displacement and persistence undershoots by the same amount.
+  Per-window errors differ by ≤ 0.0035. This is specific to gain 0.5.
+
+**Alternative explanations / caveats.** This is a bound for an *exact* model; a learned model
+adds its own approximation error, which may be largest where training data is thin (e.g.
+long contact sequences, wall contacts). The persistence tie means persistence is not a
+useful contrast at gain 0.5. A second heavy level (e.g. 0.7) would separate them.
+
+**Next question.** Does a learned dynamics model reach the perfect-model bound on `test_id`,
+and on `test_heavy` does its error look like the bound, or worse?

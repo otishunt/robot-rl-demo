@@ -1,0 +1,473 @@
+<title>Push-to-Goal Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a lab notebook — one narrow reading column, with full-width instrument panels (arenas, charts) inset as figures. */
+:root {
+  --bg: #f3f5f6; --surface: #ffffff; --ink: #18222c; --muted: #5a6773; --line: #d8dfe4; --grid: #eef1f3;
+  --agent: #2f6fdb; --object: #d4652a; --goal: #2c9a57; --cf: #8656cf; --warn: #b7791f;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1317; --surface: #151c22; --ink: #e5ecf1; --muted: #93a1ad; --line: #2a343d; --grid: #1b242b;
+  --agent: #6e9cf2; --object: #f08a4e; --goal: #4cc27c; --cf: #b393f2; --warn: #e0a84a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1317; --surface: #151c22; --ink: #e5ecf1; --muted: #93a1ad; --line: #2a343d; --grid: #1b242b;
+  --agent: #6e9cf2; --object: #f08a4e; --goal: #4cc27c; --cf: #b393f2; --warn: #e0a84a; color-scheme: dark }
+
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1040px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: .005em; }
+h1 { font-size: 2.1rem; line-height: 1.1; }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font: 500 .72rem var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+.muted { color: var(--muted); }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+section { display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; flex-direction: column; gap: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .85rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.sw.line { border-radius: 0; height: 3px; width: 16px; }
+.sw.dash { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--cf); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+
+/* split overview */
+.splits { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.split { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.split canvas { width: 100%; aspect-ratio: 1; max-width: 100%; display: block; border-radius: 4px; }
+.split .meta { font-size: .8rem; color: var(--muted); display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; }
+.split .meta b { font-weight: 500; color: var(--ink); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tag { font: 500 .68rem var(--mono); letter-spacing: .05em; text-transform: uppercase; padding: 2px 6px; border-radius: 3px;
+  border: 1px solid var(--line); color: var(--muted); align-self: flex-start; }
+.tag.hidden-shift { color: var(--warn); border-color: var(--warn); }
+.tag.vis-shift { color: var(--goal); border-color: var(--goal); }
+
+/* player */
+.player { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; }
+@media (max-width: 760px) { .player { grid-template-columns: 1fr; } }
+.player canvas { width: 100%; aspect-ratio: 1; max-width: 100%; display: block; border-radius: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+select, button { font: 500 .85rem var(--body); color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+button:hover, select:hover { border-color: var(--muted); }
+button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--agent); outline-offset: 2px; }
+input[type=range] { width: 100%; accent-color: var(--agent); }
+.side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.readout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.readout div { display: flex; flex-direction: column; gap: 1px; }
+.readout .v { font: 500 1.02rem var(--mono); font-variant-numeric: tabular-nums; }
+.pill { font: 500 .78rem var(--mono); padding: 2px 8px; border-radius: 999px; align-self: flex-start; border: 1px solid; }
+.pill.approach { color: var(--agent); border-color: var(--agent); }
+.pill.push { color: var(--object); border-color: var(--object); }
+.pill.done { color: var(--goal); border-color: var(--goal); }
+.note { font-size: .86rem; color: var(--muted); border-left: 2px solid var(--line); padding-left: 10px; }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+
+svg text { fill: var(--muted); font: 11px var(--mono); }
+svg .axis { stroke: var(--line); }
+svg .gridl { stroke: var(--grid); }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+
+/* horizon curves */
+.curves { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.curves .panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; align-self: flex-start; }
+.seg button { border: 0; border-radius: 0; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.callout { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 6px; }
+.callout h3 { color: var(--warn); }
+.prediction { display: flex; flex-direction: column; gap: 6px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">push2d-v1 · dataset push_v1 · H = 10</div>
+    <h1>Push-to-Goal Explorer</h1>
+    <p class="muted">The training data for the toy world-action model, drawn straight from the Python simulator. Compare the five splits, step through individual episodes, replay the same actions in the other physics, and see how wrong a perfect training-world model would be on each test split.</p>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--agent)"></i>agent</span>
+      <span><i class="sw" style="background:var(--object)"></i>object</span>
+      <span><i class="sw" style="background:var(--goal)"></i>goal</span>
+      <span><i class="sw dash"></i>same actions, other physics</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="eyebrow">1 · Splits</div>
+    <h2>Where each split's episodes start</h2>
+    <p class="muted">Every dot is one episode: <span style="color:var(--object)">object start</span> and <span style="color:var(--goal)">goal</span>. The dashed box is the held-out goal region. Training never has a goal inside it.</p>
+    <div class="splits" id="splits"></div>
+    <div class="panel">
+      <h3>Episode length by split</h3>
+      <p class="muted" style="font-size:.85rem">The demonstrator replans every step, so it still succeeds on the heavy object. It just takes longer. An open-loop model would not get that chance.</p>
+      <svg class="chart" id="lengths" role="img" aria-label="Histogram of episode lengths per split"></svg>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">2 · Episodes</div>
+    <h2>Step through one episode</h2>
+    <p class="muted">The 10-step window is what one training example contains: the current state, the next 10 commanded actions (the dotted path) and the next 10 recorded positions (the outlined circles). Past the end of the episode the window is padded by holding still; those steps are drawn dashed.</p>
+    <div class="panel player">
+      <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+        <canvas id="arena" aria-label="Arena showing the selected episode"></canvas>
+        <input type="range" id="t" min="0" max="10" value="0" aria-label="Time step">
+      </div>
+      <div class="side">
+        <div class="controls">
+          <select id="splitSel" aria-label="Split"></select>
+          <select id="epSel" aria-label="Episode"></select>
+          <button id="play" aria-pressed="false">Play</button>
+        </div>
+        <div class="toggles">
+          <button id="winBtn" aria-pressed="true">10-step window</button>
+          <button id="cfBtn" aria-pressed="false">Replay in other physics</button>
+        </div>
+        <div class="readout">
+          <div><span class="eyebrow">step</span><span class="v" id="rT">0</span></div>
+          <div><span class="eyebrow">phase</span><span class="pill approach" id="rPhase">approach</span></div>
+          <div><span class="eyebrow">action (dx, dy)</span><span class="v" id="rA">–</span></div>
+          <div><span class="eyebrow">contact</span><span class="v" id="rC">–</span></div>
+          <div><span class="eyebrow">object → goal</span><span class="v" id="rD">–</span></div>
+          <div><span class="eyebrow">window steps real / padded</span><span class="v" id="rW">–</span></div>
+        </div>
+        <div>
+          <h3 style="margin-bottom:4px">Object distance to goal</h3>
+          <svg class="chart" id="dist" role="img" aria-label="Object distance to goal over time"></svg>
+        </div>
+        <p class="note" id="cfNote"></p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">3 · Shift</div>
+    <h2>How wrong is a perfect training-world model?</h2>
+    <p class="muted">For every window in each test split, the same 10 actions are replayed from the same start state using the training physics (<span class="mono">push_gain = 1</span>). That is the best any model trained on this data could do if it learned the dynamics exactly. It is compared with “nothing moves” (persistence). Error is the object-position distance at each step ahead, in arena units. The arena is 1 unit wide and the goal radius is 0.08. Bands are 95% bootstrap intervals that resample episodes.</p>
+    <div class="callout prediction">
+      <div class="eyebrow">Your prediction, recorded before this chart</div>
+      <p>“Error should concentrate later in the 10 steps, and during pushing.”</p>
+    </div>
+    <div class="seg" role="group" aria-label="Phase at window start">
+      <button data-phase="all" aria-pressed="true">All windows</button>
+      <button data-phase="approach" aria-pressed="false">Starts in approach</button>
+      <button data-phase="push" aria-pressed="false">Starts in push</button>
+    </div>
+    <div class="legend">
+      <span><i class="sw line" style="background:var(--ink)"></i>perfect training-world model</span>
+      <span><i class="sw line" style="background:var(--muted);opacity:.7"></i>persistence (nothing moves)</span>
+    </div>
+    <div class="curves" id="curves"></div>
+    <div class="callout">
+      <h3>Why the two lines coincide on test_heavy</h3>
+      <p>With <span class="mono">push_gain = 0.5</span>, training physics moves the object exactly twice as far as the heavy world does. The median ratio over all heavy windows is 2.000. So the training-world model overshoots by the true displacement, and persistence undershoots by the same amount. They are equally wrong in opposite directions. Individual windows differ by at most 0.0035, and the averages match. This is a coincidence of picking 0.5, not a general law. A gain of 0.7 would separate them.</p>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const tok = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const NS = "http://www.w3.org/2000/svg";
+  const SPLIT_LABEL = { train: "train", val: "val", test_id: "test_id", test_heavy: "test_heavy", test_goal_region: "test_goal_region" };
+  let D = null;
+  const st = { ep: null, t: 0, timer: null, win: true, cf: false, phase: "all" };
+
+  function el(tag, attrs = {}, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function prepCanvas(cv) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(cv.clientWidth, 50);
+    cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return [ctx, w];
+  }
+
+  function arenaBase(ctx, s, box) {
+    ctx.fillStyle = tok("--surface"); ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = tok("--grid"); ctx.lineWidth = 1;
+    for (let i = 1; i < 10; i++) {
+      const p = i / 10 * s;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, s); ctx.moveTo(0, p); ctx.lineTo(s, p); ctx.stroke();
+    }
+    if (box) {
+      const [[x0, x1], [y0, y1]] = box;
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = tok("--muted");
+      ctx.strokeRect(x0 * s, (1 - y1) * s, (x1 - x0) * s, (y1 - y0) * s);
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = tok("--line"); ctx.lineWidth = 1.5; ctx.strokeRect(0.75, 0.75, s - 1.5, s - 1.5);
+  }
+  const X = (x, s) => x * s, Y = (y, s) => (1 - y) * s;
+  function disk(ctx, s, p, r, { fill, stroke, alpha = 1, dash = null, lw = 1.5 }) {
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.arc(X(p[0], s), Y(p[1], s), r * s, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; if (dash) ctx.setLineDash(dash); ctx.stroke(); }
+    ctx.restore();
+  }
+  function path(ctx, s, pts, { color, lw = 1.5, dash = null, alpha = 1 }) {
+    if (pts.length < 2) return;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineJoin = "round";
+    if (dash) ctx.setLineDash(dash);
+    ctx.beginPath(); ctx.moveTo(X(pts[0][0], s), Y(pts[0][1], s));
+    for (const p of pts.slice(1)) ctx.lineTo(X(p[0], s), Y(p[1], s));
+    ctx.stroke(); ctx.restore();
+  }
+
+  // ---------- 1. splits ----------
+  function drawSplits() {
+    const host = $("#splits");
+    if (!host.childElementCount) {
+      for (const [name, sp] of Object.entries(D.splits)) {
+        const card = document.createElement("div"); card.className = "split panel";
+        const mean = sp.length.reduce((a, b) => a + b, 0) / sp.length.length;
+        const cf = sp.contact_frac.reduce((a, b) => a + b, 0) / sp.contact_frac.length;
+        const tag = sp.shift_observable === false ? '<span class="tag hidden-shift">hidden shift</span>'
+          : sp.shift_observable === true ? '<span class="tag vis-shift">visible shift</span>' : '<span class="tag">no shift</span>';
+        card.innerHTML = `<h3 class="mono" style="font-size:.9rem">${SPLIT_LABEL[name]}</h3>${tag}<canvas data-split="${name}"></canvas>
+          <div class="meta"><span>episodes</span><b>${sp.n_episodes}</b><span>windows</span><b>${sp.n_windows.toLocaleString()}</b>
+          <span>push gain</span><b>${sp.push_gain.toFixed(1)}</b><span>mean steps</span><b>${mean.toFixed(1)}</b>
+          <span>contact</span><b>${(cf * 100).toFixed(0)}%</b></div>`;
+        host.appendChild(card);
+      }
+    }
+    host.querySelectorAll("canvas").forEach(cv => {
+      const sp = D.splits[cv.dataset.split];
+      const [ctx, s] = prepCanvas(cv);
+      arenaBase(ctx, s, D.held_out_goal_box);
+      const r = Math.max(1.6, s / 110);
+      for (const [color, i0] of [[tok("--object"), 2], [tok("--goal"), 4]]) {
+        ctx.fillStyle = color; ctx.globalAlpha = sp.n_episodes > 200 ? 0.55 : 0.85;
+        for (const row of sp.init) { ctx.beginPath(); ctx.arc(X(row[i0], s), Y(row[i0 + 1], s), r, 0, 7); ctx.fill(); }
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  function drawLengths() {
+    const svg = $("#lengths"); svg.innerHTML = "";
+    const names = Object.keys(D.splits);
+    const maxLen = Math.max(...names.flatMap(n => D.splits[n].length));
+    const bw = 4, nb = Math.ceil((maxLen + 1) / bw);
+    const W = 720, L = 130, R = 12, rowH = 40, top = 6, H = top + names.length * rowH + 26;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const xs = v => L + (v / (nb * bw)) * (W - L - R);
+    names.forEach((n, i) => {
+      const lens = D.splits[n].length, counts = new Array(nb).fill(0);
+      lens.forEach(v => counts[Math.floor(v / bw)]++);
+      const frac = counts.map(c => c / lens.length), fmax = Math.max(...frac);
+      const y0 = top + (i + 1) * rowH - 6;
+      el("line", { x1: L, x2: W - R, y1: y0, y2: y0, class: "axis" }, svg);
+      const t = el("text", { x: 0, y: y0 - 8 }, svg); t.textContent = n;
+      const heavy = D.splits[n].push_gain !== 1;
+      frac.forEach((f, b) => {
+        if (!f) return;
+        const h = (f / fmax) * (rowH - 12);
+        el("rect", { x: xs(b * bw) + 0.5, y: y0 - h, width: Math.max(1, xs(bw) - xs(0) - 1), height: h,
+          fill: heavy ? "var(--warn)" : "var(--muted)", opacity: heavy ? 0.9 : 0.55 }, svg);
+      });
+      const med = [...lens].sort((a, b) => a - b)[Math.floor(lens.length / 2)];
+      el("line", { x1: xs(med), x2: xs(med), y1: y0 - rowH + 10, y2: y0, stroke: "var(--ink)", "stroke-width": 1.5 }, svg);
+    });
+    const yb = top + names.length * rowH;
+    for (let v = 0; v <= nb * bw; v += 20) {
+      const t = el("text", { x: xs(v), y: yb + 14, "text-anchor": "middle" }, svg); t.textContent = v;
+    }
+    const lab = el("text", { x: W - R, y: yb + 14, "text-anchor": "end" }, svg); lab.textContent = "steps  (black tick = median)";
+  }
+
+  // ---------- 2. player ----------
+  function fillEpisodes() {
+    const split = $("#splitSel").value;
+    const eps = D.episodes.filter(e => e.split === split);
+    $("#epSel").innerHTML = eps.map(e => `<option value="${D.episodes.indexOf(e)}">seed ${e.seed} · ${e.actions.length} steps</option>`).join("");
+    selectEp(+$("#epSel").value);
+  }
+  function selectEp(i) {
+    st.ep = D.episodes[i]; st.t = 0;
+    const sl = $("#t"); sl.max = st.ep.actions.length; sl.value = 0;
+    $("#cfBtn").textContent = `Replay in push_gain ${st.ep.cf_push_gain}`;
+    drawPlayer();
+  }
+
+  function drawPlayer() {
+    const e = st.ep, t = st.t, T = e.actions.length, H = D.horizon, env = D.env;
+    const [ctx, s] = prepCanvas($("#arena"));
+    arenaBase(ctx, s, null);
+    disk(ctx, s, e.goal, env.goal_radius, { fill: tok("--goal"), alpha: 0.18 });
+    disk(ctx, s, e.goal, env.goal_radius, { stroke: tok("--goal"), alpha: 0.6, lw: 1 });
+    const ag = e.pos.map(p => [p[0], p[1]]), ob = e.pos.map(p => [p[2], p[3]]);
+
+    if (st.cf) {
+      const cag = e.cf_pos.map(p => [p[0], p[1]]), cob = e.cf_pos.map(p => [p[2], p[3]]);
+      path(ctx, s, cag.slice(0, t + 1), { color: tok("--cf"), dash: [3, 4], lw: 1, alpha: 0.7 });
+      path(ctx, s, cob.slice(0, t + 1), { color: tok("--cf"), dash: [6, 4], lw: 2 });
+      disk(ctx, s, cag[t], env.agent_radius, { stroke: tok("--cf"), dash: [3, 3], alpha: 0.8 });
+      disk(ctx, s, cob[t], env.object_radius, { stroke: tok("--cf"), dash: [5, 3], lw: 2 });
+    }
+    path(ctx, s, ag.slice(0, t + 1), { color: tok("--agent"), lw: 1.2, alpha: 0.8 });
+    path(ctx, s, ob.slice(0, t + 1), { color: tok("--object"), lw: 2.2 });
+
+    let real = 0;
+    if (st.win) {
+      // commanded path: cumulative sum of the next H actions from the current agent position
+      const cmd = [ag[t].slice()];
+      for (let k = 0; k < H; k++) {
+        const a = t + k < T ? e.actions[t + k] : [0, 0];
+        const last = cmd[cmd.length - 1];
+        cmd.push([last[0] + a[0], last[1] + a[1]]);
+      }
+      path(ctx, s, cmd, { color: tok("--agent"), dash: [1.5, 3], lw: 1.6 });
+      for (let k = 1; k <= H; k++) {
+        const pad = t + k > T, idx = Math.min(t + k, T), a = 0.25 + 0.6 * (1 - (k - 1) / H);
+        if (!pad) real++;
+        disk(ctx, s, ob[idx], env.object_radius, { stroke: tok("--object"), alpha: a * (pad ? 0.6 : 1), dash: pad ? [3, 3] : null, lw: 1 });
+        disk(ctx, s, ag[idx], env.agent_radius * 0.35, { stroke: tok("--agent"), alpha: a, dash: pad ? [2, 2] : null, lw: 1 });
+      }
+    }
+    disk(ctx, s, ob[t], env.object_radius, { fill: tok("--object") });
+    disk(ctx, s, ag[t], env.agent_radius, { fill: tok("--agent") });
+
+    // readout
+    const phase = t < T ? e.phase[t] : "done";
+    $("#rT").textContent = `${t} / ${T}`;
+    const pill = $("#rPhase"); pill.textContent = phase; pill.className = `pill ${phase}`;
+    $("#rA").textContent = t < T ? `${e.actions[t][0].toFixed(3)}, ${e.actions[t][1].toFixed(3)}` : "–";
+    $("#rC").textContent = t < T ? (e.contact[t] ? "yes" : "no") : "–";
+    const dist = Math.hypot(ob[t][0] - e.goal[0], ob[t][1] - e.goal[1]);
+    $("#rD").textContent = dist.toFixed(3);
+    $("#rW").textContent = st.win ? `${real} / ${H - real}` : "–";
+    const cfEnd = e.cf_pos[T], cfd = Math.hypot(cfEnd[2] - e.goal[0], cfEnd[3] - e.goal[1]);
+    $("#cfNote").innerHTML = st.cf
+      ? `Purple: the <b>same ${T} recorded actions</b>, replayed open-loop from the same start with <span class="mono">push_gain ${e.cf_push_gain}</span>. It ends ${cfd.toFixed(3)} from the goal (${cfd < env.goal_radius ? "inside" : "outside"} the 0.08 goal radius). Nobody replans here, so this is what an open-loop plan from the wrong physics looks like.`
+      : `Recorded in <span class="mono">${e.split}</span> with <span class="mono">push_gain ${e.push_gain}</span>. Turn on “Replay” to execute the same actions under the other physics.`;
+    drawDist();
+  }
+
+  function drawDist() {
+    const e = st.ep, T = e.actions.length, svg = $("#dist"); svg.innerHTML = "";
+    const W = 420, Hh = 150, L = 38, R = 8, top = 8, B = 22;
+    svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+    const d = e.pos.map(p => Math.hypot(p[2] - e.goal[0], p[3] - e.goal[1]));
+    const dc = e.cf_pos.map(p => Math.hypot(p[2] - e.goal[0], p[3] - e.goal[1]));
+    const ymax = Math.ceil(Math.max(...d, ...(st.cf ? dc : [0])) * 10) / 10 || 0.1;
+    const xs = v => L + v / T * (W - L - R), ys = v => top + (1 - v / ymax) * (Hh - top - B);
+    for (let v = 0; v <= ymax + 1e-9; v += ymax > 0.4 ? 0.2 : 0.1) {
+      el("line", { x1: L, x2: W - R, y1: ys(v), y2: ys(v), class: "gridl" }, svg);
+      const t = el("text", { x: L - 6, y: ys(v) + 4, "text-anchor": "end" }, svg); t.textContent = v.toFixed(1);
+    }
+    el("line", { x1: L, x2: W - R, y1: ys(D.env.goal_radius), y2: ys(D.env.goal_radius), stroke: "var(--goal)", "stroke-dasharray": "4 3" }, svg);
+    const step = T > 60 ? 20 : 10;
+    for (let v = 0; v <= T; v += step) { const t = el("text", { x: xs(v), y: Hh - 6, "text-anchor": "middle" }, svg); t.textContent = v; }
+    const line = (arr, attrs) => el("polyline", { points: arr.map((v, i) => `${xs(i)},${ys(v)}`).join(" "), fill: "none", ...attrs }, svg);
+    if (st.cf) line(dc, { stroke: "var(--cf)", "stroke-width": 2, "stroke-dasharray": "6 4" });
+    line(d, { stroke: "var(--object)", "stroke-width": 2 });
+    el("line", { x1: xs(st.t), x2: xs(st.t), y1: top, y2: Hh - B, stroke: "var(--ink)", opacity: 0.5 }, svg);
+    const hit = el("rect", { x: L, y: top, width: W - L - R, height: Hh - top - B, fill: "transparent", style: "cursor:pointer" }, svg);
+    hit.addEventListener("click", ev => {
+      const box = svg.getBoundingClientRect(), x = (ev.clientX - box.left) / box.width * W;
+      setT(Math.round(Math.min(Math.max((x - L) / (W - L - R), 0), 1) * T));
+    });
+  }
+
+  function setT(t) { st.t = t; $("#t").value = t; drawPlayer(); }
+  function togglePlay(force) {
+    const on = force ?? !st.timer;
+    if (st.timer) { clearInterval(st.timer); st.timer = null; }
+    if (on) {
+      if (st.t >= st.ep.actions.length) setT(0);
+      st.timer = setInterval(() => {
+        if (st.t >= st.ep.actions.length) return togglePlay(false);
+        setT(st.t + 1);
+      }, 90);
+    }
+    $("#play").textContent = on ? "Pause" : "Play"; $("#play").setAttribute("aria-pressed", on);
+  }
+
+  // ---------- 3. curves ----------
+  function drawCurves() {
+    const host = $("#curves"); host.innerHTML = "";
+    const names = Object.keys(D.curves), H = D.horizon;
+    const ymax = Math.max(...names.flatMap(n => [...D.curves[n][st.phase].train_world_model.hi, ...D.curves[n][st.phase].persistence.hi]));
+    const nice = Math.ceil(ymax * 50) / 50;
+    for (const n of names) {
+      const c = D.curves[n][st.phase];
+      const card = document.createElement("div"); card.className = "panel";
+      const sp = D.splits[n];
+      card.innerHTML = `<h3 class="mono" style="font-size:.9rem">${n}</h3><div class="muted" style="font-size:.8rem">push_gain ${sp.push_gain} · ${c.n_windows.toLocaleString()} windows · ${c.n_episodes} episodes · error at k = 10: model <span class="num">${c.train_world_model.mean[H - 1].toFixed(3)}</span>, persistence <span class="num">${c.persistence.mean[H - 1].toFixed(3)}</span></div>`;
+      const svg = el("svg", { class: "chart", role: "img", "aria-label": `Object error by horizon for ${n}` });
+      card.appendChild(svg); host.appendChild(card);
+      const W = 320, Hh = 190, L = 40, R = 10, top = 8, B = 30;
+      svg.setAttribute("viewBox", `0 0 ${W} ${Hh}`);
+      const xs = k => L + (k - 1) / (H - 1) * (W - L - R), ys = v => top + (1 - v / nice) * (Hh - top - B);
+      const stepY = nice > 0.1 ? 0.04 : 0.02;
+      for (let v = 0; v <= nice + 1e-9; v += stepY) {
+        el("line", { x1: L, x2: W - R, y1: ys(v), y2: ys(v), class: "gridl" }, svg);
+        const t = el("text", { x: L - 6, y: ys(v) + 4, "text-anchor": "end" }, svg); t.textContent = v.toFixed(2);
+      }
+      for (let k = 1; k <= H; k++) { const t = el("text", { x: xs(k), y: Hh - 14, "text-anchor": "middle" }, svg); t.textContent = k; }
+      const xl = el("text", { x: (L + W - R) / 2, y: Hh - 1, "text-anchor": "middle" }, svg); xl.textContent = "steps ahead";
+      const series = [["persistence", "var(--muted)", 2, "5 4", 0.7], ["train_world_model", "var(--ink)", 3.5, null, 1]];
+      // bands first, then lines (model under persistence so overlap stays visible)
+      for (const [key, col] of series) {
+        const m = c[key], pts = m.hi.map((v, i) => `${xs(i + 1)},${ys(v)}`).concat(m.lo.map((v, i) => `${xs(i + 1)},${ys(v)}`).reverse());
+        el("polygon", { points: pts.join(" "), fill: col, opacity: 0.13 }, svg);
+      }
+      for (const [key, col, w, dash, op] of [series[1], series[0]]) {
+        const a = { points: c[key].mean.map((v, i) => `${xs(i + 1)},${ys(v)}`).join(" "), fill: "none", stroke: col, "stroke-width": w, opacity: op, "stroke-linejoin": "round" };
+        if (dash) a["stroke-dasharray"] = dash;
+        el("polyline", a, svg);
+      }
+    }
+  }
+
+  // ---------- wiring ----------
+  function redrawAll() { if (!D) return; drawSplits(); drawLengths(); drawPlayer(); drawCurves(); }
+  function init(data) {
+    D = data;
+    $("#splitSel").innerHTML = Object.keys(D.splits).map(n => `<option value="${n}"${n === "test_heavy" ? " selected" : ""}>${n}</option>`).join("");
+    $("#splitSel").addEventListener("change", fillEpisodes);
+    $("#epSel").addEventListener("change", ev => { togglePlay(false); selectEp(+ev.target.value); });
+    $("#t").addEventListener("input", ev => setT(+ev.target.value));
+    $("#play").addEventListener("click", () => togglePlay());
+    $("#winBtn").addEventListener("click", ev => { st.win = !st.win; ev.target.setAttribute("aria-pressed", st.win); drawPlayer(); });
+    $("#cfBtn").addEventListener("click", ev => { st.cf = !st.cf; ev.target.setAttribute("aria-pressed", st.cf); drawPlayer(); });
+    document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+      st.phase = b.dataset.phase;
+      document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b));
+      drawCurves();
+    }));
+    fillEpisodes();
+    st.t = Math.min(14, st.ep.actions.length); $("#t").value = st.t;
+    st.cf = true; $("#cfBtn").setAttribute("aria-pressed", "true");
+    redrawAll();
+    let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(redrawAll, 120); });
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawAll);
+    new MutationObserver(redrawAll).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+  fetch("explorer_data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(init).catch(err => {
+    document.querySelector(".wrap").insertAdjacentHTML("afterbegin",
+      `<p class="note">Could not load explorer_data.json (${err.message}). Run <span class="mono">python scripts/export_explorer.py</span> and serve this folder over HTTP.</p>`);
+  });
+})();
+</script>

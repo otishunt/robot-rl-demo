@@ -73,8 +73,9 @@ moves if contact begins later in the window.
 - Heavy episodes are longer (the demonstrator is closed-loop and compensates). A learned
   model that predicts *train* dynamics should overestimate object progress on heavy
   episodes during contact and be roughly right during approach **[hypothesis]**.
-- In `test_goal_region`, objects never start inside the box (a side effect of the
-  min object–goal distance), so that shift changes object-start positions as well as goals.
+- In `test_goal_region`, only 1/100 objects start inside the box, versus 92/600 (15%) in
+  train. This is a side effect of the 0.25 minimum object–goal distance, so this shift
+  changes the object-start distribution as well as the goals.
 
 **Next question.** Milestone 2: how much of a behaviour-cloning policy's closed-loop
 success survives on each split, and how does a dynamics model's error grow with horizon

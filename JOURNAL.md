@@ -192,3 +192,59 @@ states on each split, so columns in table C are not paired across splits.
 **Next question.** Milestone 5: on held-out chunks, does a pre-execution score (imagination vs.
 dynamics disagreement, imagined progress, action magnitude) rank which chunks will have
 imagination error above a predeclared threshold? Predeclare the threshold and the splits first.
+
+---
+
+## 2026-11-23 — Milestone 4b: flow-matching WAM with separate noise clocks
+
+**What was built.** `wam/flow.py`: one network (4×512 MLP, 862k params) predicts the flow
+velocity for the packed vector [10 actions | 10 future deltas]. Following Unified World Models,
+actions and future have separate flow times (t_a, t_s). Training draws each clock independently:
+pinned to 1 with p=0.15 (given), to 0 with p=0.10 (ignored), else uniform. Sampling: Euler,
+20 steps. One trained model gives four modes: joint, dynamics (t_a=1), inverse dynamics (t_s=1),
+policy (t_s=0). Training: 300 epochs, 77 s CPU. Validation loss was still falling slowly at
+epoch 300.
+
+**Question.** Does a generative joint model with built-in dynamics behave differently from the
+deterministic two-head model, and do its pre-execution signals warn under a hidden shift?
+
+**Result [toy result], validation windows, object error at k=10.**
+- Dynamics mode on demonstration actions: 0.014 (1 sample), 0.010 (mean of 8), vs. 0.016 for
+  the dynamics MLP. Inverse mode: actions inferred from a recorded future reproduce it to 0.007.
+- Joint mode: imagination vs. executing its own sampled actions 0.027 (MLP joint: 0.015).
+  Fewer Euler steps lowered this error (5 steps: 0.021, 40 steps: 0.028).
+
+**Result [toy result], closed loop (E=5, 100 episodes per split), object error at k=10:**
+
+| split | flow: imagined vs actual | flow: imagined vs own dynamics mode | flow dyn-mode spread (K=4) | MLP joint: imagined vs actual |
+|---|---|---|---|---|
+| test_id | 0.028 | 0.014 | 0.009 | 0.015 |
+| test_heavy07 | 0.043 | 0.014 | 0.009 | 0.029 |
+| test_heavy | 0.064 | 0.014 | 0.009 | 0.051 |
+| test_goal_region | 0.030 | 0.014 | 0.009 | 0.022 |
+
+All CIs (episode bootstrap) are within ±0.003 of these means. Closed-loop success: 100% for
+BC, MLP joint and flow on every split.
+
+**Interpretation.**
+- The flow model's imagination agrees with its own dynamics mode and with the separate dynamics
+  MLP: three predictors give nearly the same error on its chunks. Its (action, future) pairs are
+  *coupled* in the way a WAM should be. The deterministic joint model's imagination is closer to
+  reality but *less* tied to an action-conditioned prediction of its own actions. "Better
+  forecast" and "more self-consistent" are not the same property.
+- **Deceptive consistency, measured on averages:** under the hidden heavy shift the flow model's
+  actual error rises 0.028 → 0.064, while both pre-execution signals (self-consistency 0.014,
+  sample spread 0.009) do not move at all. A model trained on one physics is confidently and
+  consistently wrong about another. This matches the warning in the brief and the static-failure
+  discussion in *Is the Future Compatible?* in spirit, but here it is a toy result.
+- **Hypothesis:** the flow joint error is higher than the MLP joint error because each sample
+  draws one noisy demonstrator-like plan, and the paired future is not perfectly coupled to that
+  particular noise. Fewer Euler steps (more averaging) reduce the error, consistent with this.
+
+**Caveats.** Aggregate means only. Milestone 5 asks whether these signals *rank* individual
+chunks, which can work even when the averages don't move. One seed per model; flow undertrained
+(loss still falling); dynamics-mode spread uses K=4 samples.
+
+**Next question.** Milestone 5, with predeclared target and splits: on held-out chunks, does
+self-consistency, sample spread, MLP-vs-flow disagreement, imagined progress or action magnitude
+rank chunks whose imagination error exceeds a threshold? Separately for test_id and test_heavy.

@@ -17,7 +17,8 @@ pytest                                  # environment tests (<1 s)
 python scripts/rollout_demo.py          # scripted pusher demo -> outputs/m0/
 python scripts/make_dataset.py          # dataset + splits -> data/push_v1/ (~2 s)
 python scripts/train_models.py          # BC, dynamics, joint model -> checkpoints/v1/ (~20 s CPU)
-python scripts/evaluate.py              # tables + plots -> outputs/eval_v1/ (~5 s)
+python scripts/train_flow.py            # flow-matching WAM -> checkpoints/v1/flow.pt (~80 s CPU)
+python scripts/evaluate.py              # tables + plots -> outputs/eval_v1/ (~35 s)
 python scripts/export_explorer.py       # data for viz/explorer.html
 ```
 
@@ -81,6 +82,7 @@ wam/rollout.py    closed-loop episode recorder (states[t] --actions[t]--> states
 wam/render.py     trajectory plot + GIF
 wam/data.py       collection, splits, windows, normalizer
 wam/models.py     BC policy, dynamics model, joint WAM; training; physical-units Agent
+wam/flow.py       flow-matching WAM; joint / dynamics / inverse / policy modes from one model
 wam/stats.py      error metrics, episode-level bootstrap
 viz/explorer.html interactive dataset explorer (data from scripts/export_explorer.py)
 scripts/          runnable entry points
@@ -95,7 +97,7 @@ docs/             project brief
 - [x] 2. Baselines: behaviour cloning, action-conditioned dynamics, persistence
 - [x] 3. Joint action + future model
 - [x] 4. Prediction–execution discrepancy and closed-loop evaluation
-- [ ] 4b. Flow-matching joint model (UWM-style: policy / dynamics / inverse dynamics from one model)
+- [x] 4b. Flow-matching joint model (UWM-style: policy / dynamics / inverse dynamics from one model)
 - [ ] 5. Pre-execution consistency score as a risk signal
 
 The previous RL demo (Hopper/Walker2d with PPO) is preserved on the local branch `archive/rl-demo`.

@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wam.data import HELD_OUT_GOAL_BOX, load_split, make_windows  # noqa: E402
 from wam.env import EnvConfig, PushEnv, SimState  # noqa: E402
 
-SPLITS = ["train", "val", "test_id", "test_heavy", "test_goal_region"]
-CURVE_SPLITS = ["test_id", "test_heavy", "test_goal_region"]
+SPLITS = ["train", "val", "test_id", "test_heavy", "test_heavy07", "test_goal_region"]
+CURVE_SPLITS = ["test_id", "test_heavy", "test_heavy07", "test_goal_region"]
 
 
 def r(x, nd=4):

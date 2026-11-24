@@ -56,6 +56,7 @@ DEFAULT_SPLITS = (
     SplitSpec("val", 100, 1.0, "in", "none", None),
     SplitSpec("test_id", 100, 1.0, "in", "none", None),
     SplitSpec("test_heavy", 100, 0.5, "in", "push_gain 1.0 -> 0.5 (heavier object)", False),
+    SplitSpec("test_heavy07", 100, 0.7, "in", "push_gain 1.0 -> 0.7 (somewhat heavier object)", False),
     SplitSpec("test_goal_region", 100, 1.0, "held_out", "goals in held-out box x>0.6, y>0.6", True),
 )
 

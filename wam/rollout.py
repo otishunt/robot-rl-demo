@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .env import PushEnv, SimState
+from .env import EnvConfig, PushEnv, SimState
 
 
 def run_episode(env: PushEnv, policy, seed: int, init_state: SimState | None = None) -> dict:
@@ -44,3 +44,28 @@ def run_episode(env: PushEnv, policy, seed: int, init_state: SimState | None = N
         "success": bool(success),
         "length": len(actions),
     }
+
+
+def replay_actions(init: np.ndarray, actions: np.ndarray, push_gain: float,
+                   hold_after_success: bool = False, return_info: bool = False):
+    """Open-loop: execute `actions` from init = [agent_xy, object_xy, goal_xy].
+    Returns (len(actions) + 1, 4) agent+object positions, starting with the initial ones.
+
+    hold_after_success: once the object reaches the goal the episode is over, so the
+    remaining actions are NOT executed and the state is held (the same convention as
+    the dataset's hold padding). `return_info` adds {"success_step": k or None}, where
+    k counts executed actions (1-based)."""
+    init = np.asarray(init, float)
+    env = PushEnv(EnvConfig(push_gain=push_gain))
+    env.set_state(SimState(init[:2].copy(), init[2:4].copy(), init[4:6].copy()))
+    out, success_step = [init[:4].copy()], None
+    for k, a in enumerate(actions, 1):
+        if success_step is not None and hold_after_success:
+            out.append(out[-1].copy())
+            continue
+        s, info = env.step(a)
+        out.append(np.concatenate([s.agent, s.object]))
+        if info.success and success_step is None:
+            success_step = k
+    out = np.array(out)
+    return (out, {"success_step": success_step}) if return_info else out

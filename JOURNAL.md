@@ -126,3 +126,69 @@ useful contrast at gain 0.5. A second heavy level (e.g. 0.7) would separate them
 
 **Next question.** Does a learned dynamics model reach the perfect-model bound on `test_id`,
 and on `test_heavy` does its error look like the bound, or worse?
+
+---
+
+## 2026-11-23 — Milestones 2–4 (first pass): BC, dynamics, joint model
+
+**Setup.** Added `test_heavy07` (push_gain 0.7, 100 episodes; other splits unchanged).
+Three MLPs (3×256, SiLU), Adam + cosine, 40 epochs, best-validation checkpoint, seed 0,
+λ=1 for the joint model (not yet tuned). Training: 16 s total on CPU. Evaluation: 5 s.
+Closed loop: plan H=10, execute E=5, replan; 100 episodes per split, same start states for
+both policies. Futures predicted as deltas, all errors in arena units after de-normalization.
+
+**Question.** Before running: the joint model's imagined future might be better, worse or no
+different from a separate dynamics model, because nothing forces it to match its *own*
+proposed actions. Task success might also be unaffected by the hidden shift, because replanning
+corrects errors.
+
+**Result [toy result], object error at k=10 steps (episode-bootstrap means).**
+
+A. Dynamics model on demonstration actions (dataset windows):
+
+| split | learned dynamics | perfect train-world | persistence |
+|---|---|---|---|
+| test_id | 0.017 | 0.000 | 0.118 |
+| test_heavy07 | 0.040 | 0.038 | 0.090 |
+| test_heavy | 0.074 | 0.077 | 0.077 |
+| test_goal_region | 0.025 | 0.000 | 0.112 |
+
+C. On the joint model's own closed-loop chunks (imagined future vs. what its proposed actions did):
+
+| split | joint imagination | dynamics model, same actions | persistence | chunks |
+|---|---|---|---|---|
+| test_id | 0.015 | 0.038 | 0.110 | 671 |
+| test_heavy07 | 0.029 | 0.055 | 0.084 | 830 |
+| test_heavy | 0.051 | 0.083 | 0.071 | 952 |
+| test_goal_region | 0.022 | 0.031 | 0.108 | 767 |
+
+B. Closed-loop success: 100% for BC and joint on every split at E=5. At E=10, joint 99%
+on test_heavy and BC 96% on test_goal_region; everything else 100%.
+
+**Bug found and fixed.** The first evaluation replayed the whole 10-step chunk even when the goal
+was reached mid-chunk, pushing the object past the goal. The model, trained on hold-padded
+data, imagined "stop at the goal". That inflated test_id imagination error from 0.015 to 0.039.
+The replay now holds the state after success (`replay_actions(..., hold_after_success=True)`),
+the same convention as the dataset.
+
+**Interpretation.**
+- The learned dynamics model's heavy-split error is almost entirely the hidden physics
+  (it tracks the perfect train-world bound).
+- **Hypothesis rejected:** "joint imagination looks better on heavy because it under-predicts
+  motion". On test_id its imagined object displacement / actual = 1.00 [0.99, 1.01]; no shrinkage.
+- **Surprise:** on the joint model's own chunks, the *dynamics model* over-predicts object
+  displacement by 25% even in-distribution (ratio 1.25 [1.21, 1.29]) and is worse than
+  persistence on test_heavy. Likely cause **[hypothesis]**: the joint model's actions are smoother
+  than the noisy demonstrations, so they are off-distribution inputs for the dynamics model.
+  This matters for Milestone 5. "Imagination vs. dynamics-model agreement" compares two learned
+  models, and here the reference model is the less accurate one.
+- Task success is not a usable failure label in this toy: closed-loop replanning absorbs the
+  shift. Chunk-level imagination error is (plenty of variation, ~670–950 chunks per split).
+
+**Caveats.** One training seed; λ not tuned on validation; chunks within an episode are
+correlated (intervals resample episodes); the joint model's closed-loop chunks visit different
+states on each split, so columns in table C are not paired across splits.
+
+**Next question.** Milestone 5: on held-out chunks, does a pre-execution score (imagination vs.
+dynamics disagreement, imagined progress, action magnitude) rank which chunks will have
+imagination error above a predeclared threshold? Predeclare the threshold and the splits first.

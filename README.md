@@ -16,6 +16,9 @@ pip install -r requirements.txt
 pytest                                  # environment tests (<1 s)
 python scripts/rollout_demo.py          # scripted pusher demo -> outputs/m0/
 python scripts/make_dataset.py          # dataset + splits -> data/push_v1/ (~2 s)
+python scripts/train_models.py          # BC, dynamics, joint model -> checkpoints/v1/ (~20 s CPU)
+python scripts/evaluate.py              # tables + plots -> outputs/eval_v1/ (~5 s)
+python scripts/export_explorer.py       # data for viz/explorer.html
 ```
 
 `rollout_demo.py` flags: `--episodes N`, `--noise STD` (Gaussian action noise),
@@ -53,6 +56,7 @@ Scripted-policy demonstrations with action noise σ=0.01, split by **whole episo
 | val | 100 | 1.0 | outside box | – | – |
 | test_id | 100 | 1.0 | outside box | – | – |
 | test_heavy | 100 | **0.5** | outside box | heavier object | **no** (hidden parameter) |
+| test_heavy07 | 100 | **0.7** | outside box | somewhat heavier object | **no** |
 | test_goal_region | 100 | 1.0 | **inside box** x>0.6, y>0.6 | unseen goal region | yes (goal is an input) |
 
 Windows (horizon H=10): `obs (4)`, `goal (2)`, `actions (H,2)`, `future (H,4)` absolute
@@ -76,6 +80,9 @@ wam/scripted.py   scripted demonstration policy
 wam/rollout.py    closed-loop episode recorder (states[t] --actions[t]--> states[t+1])
 wam/render.py     trajectory plot + GIF
 wam/data.py       collection, splits, windows, normalizer
+wam/models.py     BC policy, dynamics model, joint WAM; training; physical-units Agent
+wam/stats.py      error metrics, episode-level bootstrap
+viz/explorer.html interactive dataset explorer (data from scripts/export_explorer.py)
 scripts/          runnable entry points
 tests/            pytest suite
 docs/             project brief
@@ -85,9 +92,10 @@ docs/             project brief
 
 - [x] 0. Environment, renderer, scripted policy, reproducibility tests
 - [x] 1. Dataset with episode-level splits and a shifted test split
-- [ ] 2. Baselines: behaviour cloning, action-conditioned dynamics, persistence
-- [ ] 3. Joint action + future model
-- [ ] 4. Prediction–execution discrepancy and closed-loop evaluation
+- [x] 2. Baselines: behaviour cloning, action-conditioned dynamics, persistence
+- [x] 3. Joint action + future model
+- [x] 4. Prediction–execution discrepancy and closed-loop evaluation
+- [ ] 4b. Flow-matching joint model (UWM-style: policy / dynamics / inverse dynamics from one model)
 - [ ] 5. Pre-execution consistency score as a risk signal
 
 The previous RL demo (Hopper/Walker2d with PPO) is preserved on the local branch `archive/rl-demo`.

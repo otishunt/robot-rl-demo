@@ -248,3 +248,179 @@ chunks, which can work even when the averages don't move. One seed per model; fl
 **Next question.** Milestone 5, with predeclared target and splits: on held-out chunks, does
 self-consistency, sample spread, MLP-vs-flow disagreement, imagined progress or action magnitude
 rank chunks whose imagination error exceeds a threshold? Separately for test_id and test_heavy.
+
+---
+
+## 2026-12-07 — Milestone 6 (pilot): a policy space
+
+**Question.** If every policy becomes a point (a "fingerprint": its actions on a fixed set of
+probe states), does nearness in that space predict nearness in closed-loop performance, well
+enough to estimate a new policy's performance without running it? Does that still hold under
+the hidden heavy shift?
+
+**Why.** All three trained policies hit 100% success on every split, so success rate can't
+tell them apart. The pilot builds a *population* of deliberately varied policies and uses a
+continuous score: steps to goal, with failures counted as the 120-step limit (lower is better).
+
+**Design (fixed before running).**
+- Population: BC and joint models over a grid of training-data fraction × epochs × seed, plus
+  the scripted demonstrator at three noise levels and the existing bc / joint / flow checkpoints.
+- Ground truth: closed loop (plan 10, execute 5) from the same 100 start states per split, for
+  test_id, test_heavy07, test_heavy and test_goal_region.
+- Fingerprint: mean first action on 256 probe states drawn from test_id windows, and separately
+  256 from test_heavy windows (deterministic models: the action; flow: mean of 8 samples;
+  scripted: the noise-free action with the recorded phase).
+- Evaluation: leave-one-*configuration*-out (all seeds of a configuration held out together,
+  otherwise a seed twin is a trivial near neighbour). Predictors of each split's score: the
+  population mean; offline validation loss; fingerprint distance to the scripted policy;
+  k-nearest-neighbour regression on fingerprints. Metrics: RMSE and Spearman correlation.
+
+**Predictions [hypothesis], written before running.**
+1. In-distribution, kNN on ID fingerprints beats the population mean and offline validation loss.
+2. On test_heavy, ID-probe fingerprints predict worse than they do on test_id, and heavy-probe
+   fingerprints recover some of the gap.
+3. A first-moment fingerprint cannot separate the scripted policy from its noisy versions, so
+   their scores will differ while their fingerprints coincide.
+
+**Experiment.** `scripts/policy_space.py` (56 s CPU). 54 policies: 48 grid (bc/joint ×
+data fraction {0.03, 0.1, 0.3, 1.0} × epochs {2, 8, 30} × seed {0, 1}), scripted at noise
+{0, 0.01, 0.02}, and bc_v1 / joint_v1 / flow_v1. Outputs in `outputs/policy_space/`.
+
+**Result [toy result], whole population (48 grid policies, leave-one-configuration-out).**
+
+| split | score range (steps) | kNN, ID fingerprint (Spearman) | offline val loss | distance to scripted |
+|---|---|---|---|---|
+| test_id | 26.9–120 | +0.96 | +0.96 | +0.97 |
+| test_heavy | 38.2–120 | +0.96 | +0.97 | +0.97 |
+| test_goal_region | 30.1–120 | +0.95 | +0.92 | +0.91 |
+
+The population-mean baseline scores Spearman −0.99. This is a leave-one-out artefact: holding
+out a high score lowers the mean of the rest, so its prediction moves opposite to the truth.
+
+**Result [toy result], competent policies only (18 with ≥ 99% success on test_id).**
+
+| split | kNN, ID fingerprint | kNN, heavy fingerprint | distance to scripted | val loss (grid only) |
+|---|---|---|---|---|
+| test_id | +0.05 | −0.01 | +0.54 | +0.82 |
+| test_heavy | −0.13 | −0.15 | +0.54 | +0.84 |
+| test_goal_region | +0.32 | +0.33 | +0.62 | +0.96 |
+
+- Rank of competent policies across splits: Spearman(test_id, test_heavy) = +0.90. The heavy
+  shift slows every policy by about 15 steps but barely reorders them.
+- Noise in the ground truth: one policy's mean score has SE ≈ 1 step, while the learned
+  competent policies span only 31.4–35.1. Paired differences on the shared start states are far
+  more precise: joint_v1 − bc_v1 = −0.02 ± 0.09, flow_v1 − bc_v1 = +3.74 ± 0.31.
+- Scripted noise 0 / 0.01 / 0.02: fingerprint distance exactly 0 between all three, scores
+  26.9 / 31.9 / 44.4.
+
+**Verdict on the predictions.**
+1. *Partly true, but trivially.* The population has essentially one axis of variation
+   (trained enough vs. not; PC1 = 65% of variance), and any proxy for "how trained" ranks it.
+   Among competent policies fingerprint kNN carries no rank information (+0.05), while offline
+   validation loss still does (+0.82).
+2. *Not testable with this population.* The shift doesn't reorder the policies, so there is
+   no reordering for heavy-state probes to detect.
+3. *Confirmed.* A mean-action fingerprint is blind to action noise, which is worth 17 steps here.
+
+**Alternative explanations.** The competent learned policies may differ by less than the
+evaluation noise, so "fingerprints fail within the competent group" could partly be "there is
+almost nothing to rank". The uniform average over probe states weights all states equally,
+though only a few (near contact, during alignment) decide performance. 256 probes, one probe
+seed, k = 3, a single draw of 100 start states.
+
+**What this suggests [hypothesis].**
+- **The population is the experiment.** A study of policy space needs policies that differ in
+  ways that matter differently under shift: different strategies, policies trained on heavy
+  data, conservative vs. aggressive pushers. Otherwise every metric looks good.
+- **Weight the distance by consequence.** The performance difference lemma (Kakade & Langford,
+  2002) says J(π′) − J(π) = (1/(1−γ)) E over s ~ d^{π′} of A^π(s, π′(s)): action differences
+  matter in proportion to their advantage, on the states the policy actually visits. That
+  suggests a fingerprint distance weighted by advantage or by a world-model estimate of
+  consequence, rather than a uniform average.
+- **Use distributional fingerprints** (mean + spread, or an energy distance between action
+  samples) so stochastic policies aren't collapsed to their means.
+- **Use paired comparisons** as ground truth, not separate per-policy means.
+
+**Next question.** With a population built to contain shift-induced reorderings, does a
+consequence-weighted policy distance predict paired performance differences better than a
+uniform fingerprint and better than offline validation loss?
+
+---
+
+## 2026-12-07 — Milestone 7 (pilot): best-policy identification as a bandit problem
+
+**Question.** Treat each policy as an arm and each closed-loop episode as a pull. How many
+episodes does fixed-confidence ε-best identification need, and how much does pairing (running
+all active arms from the same start state each round) save?
+
+**Experiment.** `scripts/bandit_eval.py`, `wam/bandits.py`. Reward table: all 54 Milestone-6
+policies × 1000 fresh in-distribution start states (seeds from 50,000,000, goals outside the
+held-out box) at push_gain 1.0 and 0.5. Reward = 1 − steps/120. Successive elimination with
+empirical-Bernstein bounds, union-bounded over arms and rounds, δ = 0.05; unpaired vs paired
+(paired bounds on per-state differences to the empirical leader). 30 replications, pulls sampled
+from the table with replacement.
+
+**Result [toy result], median episodes to stop, id split (heavy split is similar).**
+
+| arm set | K | ε = 2 steps: unpaired / paired | ε = 0.5 steps: unpaired / paired |
+|---|---|---|---|
+| all 54 (scripted is best by 5.3 steps) | 54 | 69,838 / 52,371 | 80,254 / 59,600 |
+| learned only | 51 | 318,510 / 164,356 | 1,328,325 / 433,836 |
+| learned, competent | 15 | 293,356 / 147,202 | 1,301,618 / 402,236 |
+
+Every run returned an ε-best arm (100%). Some unpaired runs hit the 200k-round cap at ε = 0.5.
+
+**Findings.**
+1. Pairing saves 1.3× on the easy instance and 2–3.4× on the near-tied ones. The saving grows as
+   the problem gets harder.
+2. **The absolute numbers are absurd, and the confidence bound is the reason.** Scripted vs.
+   scripted_n0.01 differ by 5.31 steps with paired-difference SD 3.11 steps. A plain paired
+   z-test (α = 0.05, power 0.9) needs about 3 episodes per arm (unpaired: 53). The bandit run
+   used ~1,000 per arm. At t = 500 rounds the empirical-Bernstein radius is 0.9 steps from the
+   variance term and **30.3 steps from the range term** 3bL/t. The range term (rewards span
+   0–120 steps, differences span ±120) and the union over rounds (L ≈ 21) dominate. Pairing
+   shrinks only the variance term, which is why its saving is capped.
+3. Near-ties are real. The best learned policies (joint_v1 33.97, joint_f1.0_e30_s1 33.97,
+   bc_v1 34.03 steps) are effectively identical, so ε is essential.
+4. **Flaw in my own baseline.** The "uniform" reference column in `results.json` checks the
+   stopping rule repeatedly (every 50 episodes) with a δ/K bound that isn't corrected for
+   peeking. It is not a valid procedure. It looks cheaper than elimination on the competent set
+   only because its log factor is smaller. Don't use that column until it's fixed.
+
+**Next question [hypothesis].** Replacing the empirical-Bernstein bound with tighter anytime-valid
+confidence sequences (betting-based, Waudby-Smith & Ramdas; or asymptotic confidence sequences)
+should cut the episode counts by one or more orders of magnitude, and should let pairing's
+variance reduction show through. Measure: episodes to stop, and coverage/error rate over many
+replications, against the oracle z-test sample size as a lower reference.
+
+---
+
+## 2026-12-07 — Quick measurement: selection bias when picking the best policy
+
+**Question.** If you pick the policy with the best score from n trials each among K candidates,
+how far is the chosen policy's true score from the score it was picked on?
+
+**Experiment.** Reward table from Milestone 7 (51 learned policies × 1000 start states). Draw K
+policies, estimate each from n random normal-weight start states, choose the fewest mean steps.
+Compare with the chosen policy's true mean, on normal objects and on heavy ones. 3000 repetitions
+per cell. Inline script; not yet a saved script.
+
+**Result [toy result].** Bias = true steps − estimated steps for the chosen policy.
+
+| K | n = 5 | n = 10 | n = 30 | n = 100 | regret at n = 5 | bias deployed heavy, n = 5 |
+|---|---|---|---|---|---|---|
+| 5 | +3.00 | +1.90 | +1.03 | +0.34 | 0.80 | +15.1 |
+| 15 | +5.38 | +3.77 | +1.97 | +0.88 | 1.01 | +18.0 |
+| 51 | +8.44 | +6.00 | +3.34 | +1.58 | 1.10 | +21.0 |
+
+SE ≤ 0.15 steps everywhere.
+
+**Interpretation.**
+- The winner's curse is clearly measurable: the bias grows with K and shrinks roughly like 1/√n.
+- **Selection damages the estimate far more than the choice.** The chosen policy is only about
+  1 step worse than the true best (many near-ties), but its reported score is up to 8 steps too
+  optimistic.
+- Under the heavy shift, the shift itself (about +12 steps) and selection (up to +9 steps) add up.
+- The proxy here is unbiased per policy, so this is the *noise-only* curse. A world-model proxy
+  adds systematic errors that may correlate with the policies, which is the more interesting
+  case to measure next.
